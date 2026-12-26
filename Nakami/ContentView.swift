@@ -26,6 +26,8 @@ struct ContentView: View {
     @State private var items: [ListItem] = []          // 今いるフォルダの中身（一覧に出すもの）
     @State private var selection = Set<ListItem.ID>()
     @State private var notice: Notice?
+    @State private var windowID = UUID()
+    @State private var dragNoticePending = false       // 1 回のドラッグで何度も断ることがあるので、知らせは 1 つだけ
     @State private var showingImporter = false
     @State private var encoding: NameEncoding = .auto
     @State private var extracting = false
@@ -124,6 +126,7 @@ struct ContentView: View {
                 }
             )
         }
+        .onReceive(NotificationCenter.default.publisher(for: DragItem.failed)) { dragFailed($0) }
         .alert(notice?.title ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } }),
                presenting: notice) { _ in
             Button("OK") {}
@@ -214,7 +217,7 @@ struct ContentView: View {
             extracting = false
 
             switch result {
-            case .success(let r) where r.failed.isEmpty && r.skipped.isEmpty:
+            case .success(let r) where r.failed.isEmpty && r.skipped.isEmpty && r.damage == nil:
                 let session = EditSession(archiveURL: archiveURL, folder: folder, format: format,
                                           encoding: writeEncoding, password: format.isZip ? passphrase : nil)
                 EditSession.register(session)
@@ -534,8 +537,21 @@ struct ContentView: View {
             encoding: encoding,
             stripPrefix: currentDir,
             name: item.name,
-            passphrase: password
+            passphrase: password,
+            windowID: windowID
         )
+    }
+
+    /// ドラッグで渡せなかったことを、マウスを離してから知らせる（ドラッグの途中に窓を出すと邪魔になるので）
+    private func dragFailed(_ note: Notification) {
+        guard note.userInfo?["window"] as? UUID == windowID, !dragNoticePending, notice == nil else { return }
+        let message = note.userInfo?["message"] as? String ?? ""
+        dragNoticePending = true
+        Task {
+            while NSEvent.pressedMouseButtons & 1 != 0 { try? await Task.sleep(for: .milliseconds(50)) }
+            dragNoticePending = false
+            notice = Notice(title: String(localized: "取り出せませんでした"), message: message)
+        }
     }
 
     // MARK: - 取り出す
@@ -606,8 +622,8 @@ struct ContentView: View {
                 if revealAfterExtract {
                     NSWorkspace.shared.activateFileViewerSelecting([reveal])
                 }
-                if !r.skipped.isEmpty || !r.failed.isEmpty {
-                    notice = Notice(title: String(localized: "取り出しました（\(r.written) 個）"), message: summary(r))
+                if !r.skipped.isEmpty || !r.failed.isEmpty || r.damage != nil {
+                    notice = extractNotice(r)
                 }
             case .failure(let error):
                 notice = Notice(title: String(localized: "取り出せませんでした"), message: error.localizedDescription)
@@ -660,13 +676,39 @@ struct ContentView: View {
         return candidate
     }
 
+    /// 取り出したあとの知らせ。うまくいかなかったことが、見出しだけで分かるようにする
+    private func extractNotice(_ r: ExtractResult) -> Notice {
+        if r.damage != nil {
+            let head = String(localized: "\(r.written) 個を取り出しましたが、中身が欠けていたり、違っていたりするかもしれません。")
+            return Notice(title: String(localized: "この書庫は壊れています"), message: head + "\n\n" + summary(r))
+        }
+        if !r.failed.isEmpty {
+            if r.written == 0 { return Notice(title: String(localized: "取り出せませんでした"), message: summary(r)) }
+            return Notice(title: String(localized: "取り出せなかったものがあります"),
+                          message: String(localized: "\(r.written) 個を取り出しました。") + "\n\n" + summary(r))
+        }
+        return Notice(title: String(localized: "取り出しました（\(r.written) 個）"), message: summary(r))
+    }
+
     private func summary(_ r: ExtractResult) -> String {
         var lines: [String] = []
+        if let damage = r.damage {
+            lines.append(String(localized: "もう一度ダウンロードするか、送り直してもらってください。") + "\n\n（" + damage + "）")
+        }
         if !r.skipped.isEmpty {
             lines.append(String(localized: "同じ名前があったので書かなかったもの（\(r.skipped.count) 個）:") + "\n" + r.skipped.prefix(10).joined(separator: "\n"))
         }
         if !r.failed.isEmpty {
             lines.append(String(localized: "取り出せなかったもの（\(r.failed.count) 個）:") + "\n" + r.failed.prefix(10).joined(separator: "\n"))
+            if r.damage == nil {
+                if r.unwritable {
+                    lines.append(String(localized: "取り出し先に書き込めないものがありました。空き容量と、フォルダのアクセス権を確かめてください。"))
+                } else if entries.contains(where: { $0.isEncrypted }) {
+                    lines.append(String(localized: "パスワードが違うか、中身が壊れているようです。"))
+                } else {
+                    lines.append(String(localized: "中身が壊れているようです。もう一度ダウンロードするか、送り直してもらってください。"))
+                }
+            }
         }
         return lines.joined(separator: "\n\n")
     }

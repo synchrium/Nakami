@@ -7,3 +7,10 @@ module CArchive [system] {
     link "archive"
     export *
 }
+
+// gzip の CRC を確かめるための zlib（macOS に入っているもの。ヘッダーは SDK のものを使う）
+module CZlib [system] {
+    header "czlib.h"
+    link "z"
+    export *
+}

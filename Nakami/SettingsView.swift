@@ -40,10 +40,11 @@ enum SettingsKey {
     static let revealAfterCompose = "revealAfterCompose"
 }
 
-/// 設定の窓（⌘,）。Finder や Safari の設定と同じく、上のタブで切り替える
-/// （Windows のプロパティシートのタブに当たる）。
-/// Settings の中に TabView を置くと、macOS が窓の上にアイコン付きのタブを並べてくれる
+/// 設定（⌘,）。別の窓にすると後ろに回って迷子になるので、今の窓に付くシートで出す。上のタブで切り替える
+/// （Windows のプロパティシートのタブに当たる）
 struct SettingsView: View {
+    var onClose: () -> Void = {}
+
     var body: some View {
         TabView {
             Tab("一般", systemImage: "gearshape") { GeneralSettings() }
@@ -51,7 +52,78 @@ struct SettingsView: View {
             Tab("作る", systemImage: "archivebox") { ComposeSettings() }
             Tab("既定のアプリ", systemImage: "doc.zipper") { DefaultAppSettings() }
         }
+        // 下に［閉じる］（Esc）。⌘W でも閉じる
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack {
+                Spacer()
+                Button("閉じる", action: onClose)
+                    .keyboardShortcut(.cancelAction)
+                Button("", action: onClose)
+                    .keyboardShortcut("w")
+                    .frame(width: 0, height: 0)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
+            .padding(12)
+        }
         .frame(width: 560)
+    }
+}
+
+/// 窓が 1 枚も無いときに ⌘, を押したら、書庫を見る窓を開いてからシートを出す
+@MainActor final class SettingsRequest {
+    static var pending = false
+}
+
+/// 窓ごとに「設定」のシートを持つ。メニューの「設定…」は、いま前にある窓のシートを出す
+private struct SettingsSheetHost: ViewModifier {
+    @State private var show = false
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $show) { SettingsView { show = false } }
+            .focusedSceneValue(\.showSettings, $show)
+            .onAppear {
+                if SettingsRequest.pending {
+                    SettingsRequest.pending = false
+                    show = true
+                }
+            }
+    }
+}
+
+extension View {
+    func settingsSheetHost() -> some View { modifier(SettingsSheetHost()) }
+}
+
+private struct ShowSettingsKey: FocusedValueKey {
+    typealias Value = Binding<Bool>
+}
+
+extension FocusedValues {
+    var showSettings: Binding<Bool>? {
+        get { self[ShowSettingsKey.self] }
+        set { self[ShowSettingsKey.self] = newValue }
+    }
+}
+
+/// メニューの「Nakami」→「設定…」（⌘,）
+struct SettingsCommands: Commands {
+    @FocusedValue(\.showSettings) private var showSettings
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("設定…") {
+                if let showSettings {
+                    showSettings.wrappedValue = true
+                } else {
+                    SettingsRequest.pending = true
+                    openWindow(id: "viewer")
+                }
+            }
+            .keyboardShortcut(",")
+        }
     }
 }
 

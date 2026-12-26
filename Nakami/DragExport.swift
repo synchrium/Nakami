@@ -30,6 +30,10 @@ nonisolated struct DragItem: Transferable, Sendable {
     let stripPrefix: String
     let name: String
     var passphrase: String?
+    var windowID: UUID?     // どの窓からのドラッグか（渡せなかったことを、その窓で知らせるため）
+
+    /// 壊れているなどで渡せなかったときの通知。userInfo に window（UUID）と message（String）
+    static let failed = Notification.Name("io.github.synchrium.Nakami.dragFailed")
 
     /// ドラッグ用の一時フォルダ（macOS がそのうち片付ける）
     static let root = AppTemp.root.appending(path: "Drag", directoryHint: .isDirectory)
@@ -38,7 +42,16 @@ nonisolated struct DragItem: Transferable, Sendable {
     /// ここではファイルとして渡す。中の処理はドロップされてから呼ばれる
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .item) { item in
-            SentTransferredFile(try item.export(), allowAccessingOriginalFile: true)
+            do {
+                return SentTransferredFile(try item.export(), allowAccessingOriginalFile: true)
+            } catch {
+                // Finder は禁止マークを出すだけで理由を言わないので、Nakami の窓で知らせる
+                if let window = item.windowID {
+                    let info: [String: any Sendable] = ["window": window, "message": error.localizedDescription]
+                    await MainActor.run { NotificationCenter.default.post(name: failed, object: nil, userInfo: info) }
+                }
+                throw error
+            }
         }
         .suggestedFileName { $0.name }
     }
@@ -51,7 +64,11 @@ nonisolated struct DragItem: Transferable, Sendable {
         let result = try ArchiveExtractor.extract(archiveURL, ids: ids, encoding: encoding,
                                                   stripPrefix: stripPrefix, passphrase: passphrase, to: folder)
         if let failed = result.failed.first {
-            throw ArchiveError.failed(String(localized: "取り出せませんでした") + ": " + failed)
+            throw ArchiveError.failed(String(localized: "壊れているものがあります:") + "\n" + failed + "\n\n"
+                + String(localized: "無事なものだけを取り出すには、「取り出す」（⌘E）を使ってください。"))
+        }
+        if let damage = result.damage {
+            throw ArchiveError.failed(String(localized: "この書庫は壊れています。もう一度ダウンロードするか、送り直してもらってください。") + "\n\n（" + damage + "）")
         }
         return folder.appending(path: name)
     }

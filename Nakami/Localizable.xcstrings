@@ -1,8 +1,48 @@
 {
   "sourceLanguage" : "ja",
   "strings" : {
+    "中身が書庫の記録（CRC）と合いません" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The contents don't match the archive's checksum (CRC)"
+          }
+        }
+      }
+    },
+    "この書庫は壊れています" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This archive is damaged"
+          }
+        }
+      }
+    },
     "—" : {
       "shouldTranslate" : false
+    },
+    "閉じる" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close"
+          }
+        }
+      }
+    },
+    "設定…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings…"
+          }
+        }
+      }
     },
     "「/」は名前に使えません" : {
       "localizations" : {
@@ -2237,6 +2277,140 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "About Nakami"
+          }
+        }
+      }
+    },
+    "途中で切れているか、壊れているか、Nakami で開けない形式のようです。もう一度ダウンロードするか、送り直してもらってください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It may be incomplete, damaged, or in a format Nakami can’t open. Download it again, or ask the sender to send it again."
+          }
+        }
+      }
+    },
+    "この書庫は壊れています。もう一度ダウンロードするか、送り直してもらってください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This archive is damaged. Download it again, or ask the sender to send it again."
+          }
+        }
+      }
+    },
+    "もう一度ダウンロードするか、送り直してもらってください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download the archive again, or ask the sender to send it again."
+          }
+        }
+      }
+    },
+    "取り出せなかったものがあります" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some Items Could Not Be Extracted"
+          }
+        }
+      }
+    },
+    "パスワードが違うか、中身が壊れているようです。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The password may be wrong, or the contents may be damaged."
+          }
+        }
+      }
+    },
+    "%lld 個を取り出しました。" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Extracted %lld item."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Extracted %lld items."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld 個を取り出しましたが、中身が欠けていたり、違っていたりするかもしれません。" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Extracted %lld item, but it may be incomplete or incorrect."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Extracted %lld items, but they may be incomplete or incorrect."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "壊れているものがあります:" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Damaged item:"
+          }
+        }
+      }
+    },
+    "無事なものだけを取り出すには、「取り出す」（⌘E）を使ってください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To get just the intact items, use Extract (⌘E)."
+          }
+        }
+      }
+    },
+    "中身が壊れているようです。もう一度ダウンロードするか、送り直してもらってください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The contents appear to be damaged. Download the archive again, or ask the sender to send it again."
+          }
+        }
+      }
+    },
+    "取り出し先に書き込めないものがありました。空き容量と、フォルダのアクセス権を確かめてください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some items could not be written to the destination. Check the free space and the folder’s permissions."
           }
         }
       }

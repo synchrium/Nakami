@@ -127,7 +127,7 @@ nonisolated enum ArchiveReader {
         while true {
             let r = archive_read_next_header(a, &entry)
             if r == ARCHIVE_EOF { break }
-            if r < ARCHIVE_WARN { throw ArchiveError.failed(errorString(a)) }
+            if r < ARCHIVE_WARN { throw ArchiveError.failed(unreadableMessage(a)) }
             guard let entry else { break }
 
             entries.append(makeEntry(entry, id: entries.count))
@@ -180,7 +180,7 @@ nonisolated enum ArchiveReader {
             archive_read_add_passphrase(a, passphrase)  // パスワード付きの zip を読むため
         }
         guard archive_read_open_filename(a, url.path, 64 * 1024) == ARCHIVE_OK else {
-            let message = errorString(a)
+            let message = unreadableMessage(a)
             archive_read_free(a)
             throw ArchiveError.failed(message)
         }
@@ -193,11 +193,23 @@ nonisolated enum ArchiveReader {
         return Array(UnsafeRawBufferPointer(start: p, count: strlen(p)))
     }
 
+    /// 書庫を読めなかったときの説明。理由の見当と、どうすればよいかを書き、libarchive の言葉は最後に添える
+    static func unreadableMessage(_ a: OpaquePointer) -> String {
+        let detail = errorString(a)
+        guard !isHeaderEncrypted(a) else { return detail }
+        let advice = String(localized: "途中で切れているか、壊れているか、Nakami で開けない形式のようです。もう一度ダウンロードするか、送り直してもらってください。")
+        return archive_error_string(a) == nil ? advice : advice + "\n\n（" + detail + "）"
+    }
+
+    private static func isHeaderEncrypted(_ a: OpaquePointer) -> Bool {
+        archive_error_string(a).map { String(cString: $0).localizedCaseInsensitiveContains("header is encrypted") } ?? false
+    }
+
     static func errorString(_ a: OpaquePointer) -> String {
         if let s = archive_error_string(a) {
             let message = String(cString: s)
             // 7z などでファイル名の一覧まで暗号化されていると、libarchive は読めない（英語のエラーになる）
-            if message.localizedCaseInsensitiveContains("header is encrypted") {
+            if isHeaderEncrypted(a) {
                 return String(localized: "この書庫はファイル名の一覧まで暗号化されているため、開けません（7z・rar のパスワードには対応していません）")
             }
             return message

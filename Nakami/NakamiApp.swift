@@ -20,8 +20,10 @@ struct NakamiApp: App {
         // 書庫を見る窓。Finder でダブルクリックされた書庫（onOpenURL）もここで開く
         WindowGroup(id: "viewer") {
             ContentView()
+                .settingsSheetHost()
         }
         .commands {
+            SettingsCommands()
             AboutCommands()
             FileCommands()
             HelpCommands()
@@ -30,17 +32,13 @@ struct NakamiApp: App {
         // 新しい書庫を作る窓（⌘N）。Finder から来た書庫をここで開かないよう、外からの「開け」は受けない
         WindowGroup("新しい書庫", id: "compose", for: ComposeRequest.self) { $request in
             ComposeView(initialURLs: request?.urls ?? [], editID: request?.editID)
+                .settingsSheetHost()
         }
         .handlesExternalEvents(matching: [])
 
         // 早見表の窓。WindowGroup と違い 1 つだけ開く（もう開いていれば前に出る）
         Window("キー操作の早見表", id: "shortcuts") {
             ShortcutsView()
-        }
-
-        // 設定の窓。これを書くだけで、メニューに「設定…」（⌘,）ができる
-        Settings {
-            SettingsView()
         }
     }
 }
@@ -73,7 +71,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               NSApp.modalWindow == nil,             // 「開く」などのダイアログが出ていない
               window.attachedSheet == nil,          // シート（窓に付くダイアログ）が出ていない
               !(window.firstResponder is NSText),   // 文字を打つ欄にいない（そこでの Esc は文字を消す）
-              !(window.identifier?.rawValue.contains("Settings") ?? false),  // 設定の窓は閉じない
               !String(describing: type(of: window)).contains("QLPreviewPanel")  // Quick Look の窓は自分で Esc を扱う
         else { return false }
         window.performClose(nil)

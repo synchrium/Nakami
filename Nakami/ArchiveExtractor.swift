@@ -9,12 +9,15 @@
 
 import Foundation
 import CArchive
+import CZlib
 
 /// 取り出しの結果
 nonisolated struct ExtractResult: Sendable {
     var written = 0             // 書き出したファイルの数
     var skipped: [String] = []  // 同じ名前があったので書かなかったもの
     var failed: [String] = []   // 書き出せなかったもの（パスワード付きなど）
+    var unwritable = false      // failed の中に、取り出し先に作れなかったものがある（中身は壊れていないかもしれない）
+    var damage: String?         // 書庫そのものが壊れているとき、その理由（取り出せたものがあっても、中身は信用できない）
 }
 
 /// libarchive で書庫から取り出す
@@ -47,6 +50,15 @@ nonisolated enum ArchiveExtractor {
         // 書庫に付いている「ネットから来た」印（quarantine）。取り出したものにも同じ印を付ける
         let quarantine = Quarantine.read(url)
         var created: [URL] = []
+        // 印は、途中でエラーになって抜けるときにも必ず付ける（途中で切れた書庫で、先に取り出せたものに
+        // 印が付かず、Gatekeeper の確認が働かなかった）。フォルダの日付などは閉じるときにまとめて直されるので、
+        // 閉じてから付ける
+        defer {
+            archive_write_close(writer)
+            if let quarantine {
+                Quarantine.apply(quarantine, to: created, under: destination)
+            }
+        }
 
         var result = ExtractResult()
         var entry: OpaquePointer?
@@ -54,7 +66,13 @@ nonisolated enum ArchiveExtractor {
         while true {
             let r = archive_read_next_header(reader, &entry)
             if r == ARCHIVE_EOF { break }
-            if r < ARCHIVE_WARN { throw ArchiveError.failed(ArchiveReader.errorString(reader)) }
+            if r < ARCHIVE_WARN {
+                let message = ArchiveReader.errorString(reader)
+                // 途中までは取り出せているなら、その分は残して「壊れている」と知らせる
+                if created.isEmpty { throw ArchiveError.failed(ArchiveReader.unreadableMessage(reader)) }
+                result.damage = message
+                break
+            }
             guard let entry else { break }
             defer { index += 1 }
 
@@ -90,9 +108,11 @@ nonisolated enum ArchiveExtractor {
 
             guard archive_write_header(writer, entry) >= ARCHIVE_WARN else {
                 result.failed.append(relative)
+                result.unwritable = true
                 archive_read_data_skip(reader)
                 continue
             }
+            created.append(target)
             if archive_entry_size(entry) > 0 && !copyData(from: reader, to: writer) {
                 result.failed.append(relative)
                 // パスワードが違うときなどは、中身の無いファイルが残るので消す
@@ -103,12 +123,9 @@ nonisolated enum ArchiveExtractor {
                 result.written += 1
             }
             archive_write_finish_entry(writer)
-            created.append(target)
         }
-        // フォルダの日付などは最後にまとめて直されるので、閉じてから印を付ける
-        archive_write_close(writer)
-        if let quarantine {
-            Quarantine.apply(quarantine, to: created, under: destination)
+        if result.damage == nil && !gzipIsIntact(url) {
+            result.damage = String(localized: "中身が書庫の記録（CRC）と合いません")
         }
         return result
     }
@@ -163,7 +180,27 @@ nonisolated enum ArchiveExtractor {
         return prefix.isEmpty || !path.hasPrefix(prefix) ? path : String(path.dropFirst(prefix.count))
     }
 
-    /// 中身を少しずつ読んで書く。失敗したら false（パスワード付きの zip など）
+    /// gzip（tar.gz など）の中身が、最後に書いてある CRC と合っているか。gzip でなければ true。
+    /// libarchive は gzip の CRC を確かめないので（壊れていても成功になる）、zlib で最後まで読んで確かめる
+    private static func gzipIsIntact(_ url: URL) -> Bool {
+        guard let file = gzopen(url.path, "rb") else { return true }
+        defer { gzclose(file) }
+        // gzip でないファイルは、そのまま読む（direct）扱いになる
+        guard gzdirect(file) == 0 else { return true }
+        var buffer = [UInt8](repeating: 0, count: 256 * 1024)
+        while true {
+            let n = gzread(file, &buffer, UInt32(buffer.count))
+            if n < 0 { return false }
+            if n == 0 { break }
+        }
+        // 途中で切れているときは、読み終わってから Z_BUF_ERROR になる
+        var code: Int32 = Z_OK
+        _ = gzerror(file, &code)
+        return code == Z_OK || code == Z_STREAM_END
+    }
+
+    /// 中身を少しずつ読んで書く。失敗したら false（パスワード付きの zip など）。
+    /// 7z と AES の zip では、中身が CRC と合わないことが「警告」（ARCHIVE_WARN）で来るので、警告も失敗にする
     private static func copyData(from reader: OpaquePointer, to writer: OpaquePointer) -> Bool {
         var buffer: UnsafeRawPointer?
         var size = 0
@@ -171,7 +208,7 @@ nonisolated enum ArchiveExtractor {
         while true {
             let r = archive_read_data_block(reader, &buffer, &size, &offset)
             if r == ARCHIVE_EOF { return true }
-            if r < ARCHIVE_WARN { return false }
+            if r < ARCHIVE_OK { return false }
             if let buffer, archive_write_data_block(writer, buffer, size, offset) < Int(ARCHIVE_WARN) {
                 return false
             }
