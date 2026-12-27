@@ -45,10 +45,10 @@ Nakami は書庫を一覧で開くので、フォルダをたどったり、フ�
 
 ## インストール方法
 
-1. [最新のリリース](https://github.com/synchrium/Nakami/releases/latest)から `Nakami-x.y.zip` をダウンロードします。
-2. zip をダブルクリックして、`Nakami.app` を取り出します。
-3. **Finder で `Nakami.app` を「アプリケーション」フォルダへドラッグします。**
-   （必ず Finder で動かしてください。動かさずに開くと、macOS が一時的な場所から起動します）
+1. [最新のリリース](https://github.com/synchrium/Nakami/releases/latest)から `Nakami-x.y.dmg` をダウンロードします。
+2. dmg をダブルクリックして開きます。
+3. **`Nakami` を、右の `Applications`（アプリケーションフォルダ）へドラッグします。**
+4. Finder のサイドバーの「Nakami」の横の ⏏ を押して、dmg を取り出します。ダウンロードした dmg は消してかまいません。
 
 ### 初めて開くとき
 
@@ -58,7 +58,7 @@ v1.0.2 までのように、システム設定で許可する手順は要りま�
 
 ### 新しいバージョンにするとき
 
-Nakami を終了してから、「アプリケーション」の `Nakami.app` を新しいものに置き換えます。設定はそのまま引き継がれます。
+Nakami を終了してから、新しい dmg を開いて `Applications` へドラッグし、「置き換える」を押します。設定はそのまま引き継がれます。
 v1.0.2 までの Nakami から置き換えたときは、「以前に使用していたバージョンと異なります」（今までの設定を使ってよいか）と聞かれることがあります。
 そのときは**「このまま開く」**を押してください。Finder で初めてスペースキーを押したときに、Nakami の Quick Look についても同じことを聞かれることがあります。
 
@@ -92,7 +92,7 @@ Finder でもできます。書庫を選んで「ファイル」→「情報を�
 2. 「Signing & Capabilities」で、Nakami と NakamiQuickLook のターゲットの Team を自分のものにします。
 3. ⌘R で動きます。
 
-配る用のビルド（アドホック署名）を作るには、次を実行します。リリースの版は、これに `--notarize` を付けて、Developer ID での署名と Apple の公証を加えたものです。
+配る用のビルド（アドホック署名）を作るには、次を実行します。リリースの版は、これに `--notarize` を付けて、Developer ID での署名と Apple の公証を加え、`Scripts/build-dmg.sh --notarize` で dmg にしたものです。
 
 ```sh
 Scripts/build-dist.sh

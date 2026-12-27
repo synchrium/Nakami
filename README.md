@@ -46,10 +46,10 @@ You can check both in Apple menu → **About This Mac**. If it shows **Chip** wi
 
 ## Install
 
-1. Download `Nakami-x.y.zip` from the [latest release](https://github.com/synchrium/Nakami/releases/latest).
-2. Double-click the zip file to extract `Nakami.app`.
-3. **Drag `Nakami.app` to the Applications folder in the Finder.**
-   (Please move it with the Finder. If you open it without moving it, macOS runs it from a temporary location.)
+1. Download `Nakami-x.y.dmg` from the [latest release](https://github.com/synchrium/Nakami/releases/latest).
+2. Double-click the dmg file to open it.
+3. **Drag `Nakami` onto the `Applications` folder on the right.**
+4. Click ⏏ next to "Nakami" in the Finder sidebar to eject it. You can then delete the dmg file.
 
 ### Opening Nakami for the first time
 
@@ -59,7 +59,7 @@ You no longer need to allow it in System Settings, as you did up to v1.0.2.
 
 ### Updating to a new version
 
-Quit Nakami, then replace `Nakami.app` in the Applications folder with the new one. Your settings are kept.
+Quit Nakami, open the new dmg file, drag Nakami onto `Applications`, and click **Replace**. Your settings are kept.
 If you are updating from v1.0.2 or earlier, macOS may ask whether the new version can use the data of the previous version (your settings). Click **Open Anyway**.
 The first time you press Space in the Finder after updating, macOS may ask the same about Nakami's Quick Look extension.
 
@@ -94,7 +94,7 @@ You need Xcode 27 or later.
 2. In **Signing & Capabilities**, choose your own team for the Nakami and NakamiQuickLook targets.
 3. Press ⌘R.
 
-To make a distributable build (ad-hoc signed), run the script below. The releases are built with `--notarize`, which adds Developer ID signing and Apple notarization.
+To make a distributable build (ad-hoc signed), run the script below. The releases are built with `--notarize`, which adds Developer ID signing and Apple notarization, and then packaged with `Scripts/build-dmg.sh --notarize`.
 
 ```sh
 Scripts/build-dist.sh
