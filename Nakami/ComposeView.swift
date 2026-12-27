@@ -68,6 +68,8 @@ struct ComposeView: View {
     var body: some View {
         VStack(spacing: 0) {
             pathBar
+                // 空のときは表が無く、パンくずにフォーカスの枠が付いてしまうので隠す
+                .focusEffectDisabled(current.children.isEmpty)
             Divider()
             if current.children.isEmpty {
                 ContentUnavailableView(
@@ -109,7 +111,11 @@ struct ComposeView: View {
                 usePassword = session.password != nil
                 let contents = (try? FileManager.default.contentsOfDirectory(
                     at: session.folder, includingPropertiesForKeys: nil)) ?? []
-                root.children = contents.compactMap { ComposeNode.load($0) }
+                var skipped: [String] = []
+                for url in contents {
+                    if let node = ComposeNode.load(url, skipped: &skipped) { root.children.append(node) }
+                }
+                noticeSkipped(skipped)
                 // 見る窓に落とされたものがあれば足す（足したものが選ばれた状態になる）
                 add(initialURLs, into: root)
             } else {
@@ -179,7 +185,7 @@ struct ComposeView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
-            Button("上へ", systemImage: "chevron.left") { goUp() }
+            Button("上へ", systemImage: "arrow.up") { goUp() }
                 .keyboardShortcut(.upArrow, modifiers: .command)
                 .help("上のフォルダへ（⌘↑）")
                 .disabled(path.isEmpty)
@@ -195,11 +201,13 @@ struct ComposeView: View {
             Picker("形式", selection: $format) {
                 ForEach(ArchiveFormat.allCases) { Text(verbatim: $0.fileExtension).tag($0) }
             }
+            .padding(.horizontal, 6)   // 丸い枠の端に文字が付かないように
             .help(session == nil ? Text("作る書庫の形式") : Text("編集では元の書庫と同じ形式で保存します"))
             .disabled(session != nil)
             Picker("文字コード", selection: $encoding) {
                 ForEach(WriteEncoding.allCases) { Text($0.label).tag($0) }
             }
+            .padding(.horizontal, 6)   // 丸い枠の端に文字が付かないように
             .help(format.isZip ? Text("ファイル名の文字コード。古い Windows に渡すなら Shift_JIS") : Text("文字コードを選べるのは zip だけです（7z・tar はいつも Unicode）"))
             .disabled(!format.isZip)
             Toggle(isOn: $usePassword) {
@@ -213,11 +221,13 @@ struct ComposeView: View {
                     .help("別の名前で保存する（⇧⌘S。元の書庫はそのまま）")
                     .disabled(root.children.isEmpty || writing)
                 Button("保存", systemImage: "square.and.arrow.down") { create(asCopy: false) }
+                    .labelStyle(.titleAndIcon)
                     .keyboardShortcut("s")
                     .help("元の書庫に上書きする（⌘S。最初の保存のとき、元の書庫はゴミ箱に入ります）")
                     .disabled(root.children.isEmpty || writing)
             } else {
                 Button("作る", systemImage: "archivebox") { create(asCopy: true) }
+                    .labelStyle(.titleAndIcon)
                     .keyboardShortcut("s")
                     .help("書庫を作る（⌘S）")
                     .disabled(root.children.isEmpty || writing)
@@ -346,8 +356,9 @@ struct ComposeView: View {
     /// Finder から来たものを folder に入れる。同じ名前があれば「名前 2」にする
     private func add(_ urls: [URL], into folder: ComposeNode) {
         var added: [ComposeNode] = []
+        var skipped: [String] = []
         for url in urls {
-            guard let node = ComposeNode.load(url) else { continue }
+            guard let node = ComposeNode.load(url, skipped: &skipped) else { continue }
             node.name = folder.uniqueName(node.name, isFolder: node.isFolder)
             folder.children.append(node)
             added.append(node)
@@ -355,6 +366,16 @@ struct ComposeView: View {
         if folder === current {
             selection = Set(added.map(\.id))
         }
+        noticeSkipped(skipped)
+    }
+
+    /// 書庫に入れられなかったものを知らせる（黙って外すと、足りないことに気づけない）
+    private func noticeSkipped(_ names: [String]) {
+        guard !names.isEmpty else { return }
+        notice = Notice(
+            title: String(localized: "入れられないものがありました"),
+            message: String(localized: "読めないものや、ファイルではない特殊なもの（名前付きパイプなど）は書庫に入れられないので、外しました（\(names.count) 個）:")
+                + "\n" + names.prefix(10).joined(separator: "\n"))
     }
 
     /// フォルダの行やパンくずに落とされたもの。Finder からのファイルは入れ、窓の中の項目は動かす
@@ -462,10 +483,16 @@ struct ComposeView: View {
 
         let plan = root.plan()
         let options = writeOptions(password: password)
+        // 編集している書庫が「ネットから来た」ものなら、別名で保存したものにも同じ印を付ける
+        let quarantine = session.flatMap { ArchiveExtractor.Quarantine.read($0.archiveURL) }
         writing = true
         Task {
             let result = await Task.detached {
-                Result { try ArchiveWriter.write(plan, to: url, options: options) }
+                Result {
+                    let r = try ArchiveWriter.write(plan, to: url, options: options)
+                    if let quarantine { ArchiveExtractor.Quarantine.set(quarantine, on: url) }
+                    return r
+                }
             }.value
             writing = false
             switch result {

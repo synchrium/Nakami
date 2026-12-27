@@ -1,15 +1,33 @@
 #!/bin/zsh
 #
-# 配る用の Nakami.app を作る（Apple Developer Program なし・アドホック署名）。
+# 配る用の Nakami.app を作る。
 #
 # 普段の Release ビルドは Xcode の Personal Team の証明書（Apple Development）で署名されていて、
 # 署名の名前に Apple ID のメールアドレスと Team ID が入る。配るものにはそれを入れないため、
 # 名前の無い「アドホック署名」（codesign -s -）でビルドし直す。
 #
-# 使い方: Scripts/build-dist.sh
+# 使い方: Scripts/build-dist.sh              アドホック署名（手元で試す用）
+#         Scripts/build-dist.sh --notarize   Developer ID で署名して、Apple の公証を受ける（配る用）
+# 公証には、キーチェーンに次の 2 つが要る（どちらも名前や番号をスクリプトに書かない）：
+#   - Developer ID Application の証明書
+#   - xcrun notarytool store-credentials で登録した認証情報（名前は synchrium-notary。NOTARY_PROFILE で変えられる）
 # できるもの: dist/Nakami.app と dist/Nakami-<バージョン>.zip
 #
 set -euo pipefail
+
+NOTARIZE=0
+case ${1:-} in
+    --notarize) NOTARIZE=1 ;;
+    "") ;;
+    *) echo "使い方: Scripts/build-dist.sh [--notarize]"; exit 1 ;;
+esac
+PROFILE=${NOTARY_PROFILE:-synchrium-notary}
+if (( NOTARIZE )); then
+    # 先に確かめる（ビルドしてから足りないと分かるのを避ける）
+    IDENTITY=$(security find-identity -v -p codesigning | awk '/"Developer ID Application: / {print $2; exit}')
+    [[ -n $IDENTITY ]] || { echo "Developer ID Application の証明書がありません"; exit 1; }
+    xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null || { echo "公証の認証情報（$PROFILE）を使えません"; exit 1; }
+fi
 
 cd "${0:A:h}/.."
 ROOT=$PWD
@@ -29,7 +47,13 @@ xcodebuild -project Nakami.xcodeproj -scheme Nakami -configuration Release \
     CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
     ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO DEPLOYMENT_POSTPROCESSING=YES \
     PROVISIONING_PROFILE_SPECIFIER= \
-    build | grep -E "error:|warning: .*sign|BUILD" || true
+    build > "$DERIVED-build.log" 2>&1 || {
+        grep -E "error:" "$DERIVED-build.log" | sort -u
+        # ここで止めないと、前のビルドの古い .app を新しい版として配ってしまう（12-24 に起きかけた）
+        echo "ビルドに失敗しました（$DERIVED-build.log）"
+        exit 1
+    }
+grep -E "warning: .*sign|BUILD" "$DERIVED-build.log" || true
 
 APP=$DERIVED/Build/Products/Release/Nakami.app
 [[ -d $APP ]] || { echo "ビルドに失敗しました"; exit 1; }
@@ -39,6 +63,8 @@ APP=$DERIVED/Build/Products/Release/Nakami.app
 "$LSREGISTER" -u "$APP" 2>/dev/null || true
 
 ditto "$APP" "$DIST/Nakami.app"
+# .app の日付を今にする（古いままだと、Mac が前のアイコンの控えを出し続けることがある。日付は署名に入らない）
+touch "$DIST/Nakami.app"
 
 # 確かめる：署名に名前が無いこと・個人の情報が入っていないこと
 echo "--- 署名"
@@ -68,22 +94,61 @@ echo "個人の情報: なし"
 # 署名の設定を変えると、Xcode が作る権限ごと抜けることがあった）。
 # アプリ本体はサンドボックスの外で動かす（中だと、取り出したアプリに「サンドボックスのアプリが作った」印が付き、開けなくなる）
 QL="$DIST/Nakami.app/Contents/PlugIns/NakamiQuickLook.appex"
-if ! codesign -d --entitlements - --xml "$QL" 2>/dev/null | grep -q "com.apple.security.app-sandbox"; then
-    echo "Quick Look の拡張にサンドボックスの権限がありません"
-    exit 1
-fi
-if codesign -d --entitlements - --xml "$DIST/Nakami.app" 2>/dev/null | grep -q "com.apple.security.app-sandbox"; then
-    echo "アプリ本体がサンドボックスの中になっています"
-    exit 1
-fi
-echo "サンドボックス: 本体は外・Quick Look は中（OK）"
+check_sandbox() {
+    if ! codesign -d --entitlements - --xml "$QL" 2>/dev/null | grep -q "com.apple.security.app-sandbox"; then
+        echo "Quick Look の拡張にサンドボックスの権限がありません"
+        exit 1
+    fi
+    if codesign -d --entitlements - --xml "$DIST/Nakami.app" 2>/dev/null | grep -q "com.apple.security.app-sandbox"; then
+        echo "アプリ本体がサンドボックスの中になっています"
+        exit 1
+    fi
+    echo "サンドボックス: 本体は外・Quick Look は中（OK）"
+}
+check_sandbox
 
 # 配る zip。ditto は .app の中のシンボリックリンクを保つ。
 # --norsrc --noextattr --noacl：拡張属性などを入れない（入れると「._Contents」のような ._ で始まる
 # ファイルとして zip に入り、アーカイブユーティリティ以外（Nakami や Windows）ではそのまま見えてしまう。
 # 署名は拡張属性ではなく _CodeSignature などのファイルにあるので、外しても困らない）
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$DIST/Nakami.app/Contents/Info.plist")
-ditto -c -k --norsrc --noextattr --noacl --keepParent "$DIST/Nakami.app" "$DIST/Nakami-$VERSION.zip"
+pack() { ditto -c -k --norsrc --noextattr --noacl --keepParent "$DIST/Nakami.app" "$1"; }
+
+# 公証：Developer ID で署名し直し、Apple に送って検査を受け、合格の印（チケット）をアプリに付ける。
+# 個人の情報の検査は、この前（アドホック署名のとき）に済ませている。Developer ID の署名には登録した名前と Team ID が必ず入る
+if (( NOTARIZE )); then
+    echo "--- 公証"
+    # 中の Quick Look の拡張 → 本体の順に署名する（本体の署名は、中の拡張の署名も封に入れるため）。
+    # 拡張の権限（サンドボックス）は引き継ぐ。get-task-allow はデバッグ用で、付いていると公証に通らない
+    ENTITLEMENTS=$(mktemp)
+    codesign -d --entitlements - --xml "$QL" 2>/dev/null > "$ENTITLEMENTS"
+    /usr/libexec/PlistBuddy -c "Delete :com.apple.security.get-task-allow" "$ENTITLEMENTS" 2>/dev/null || true
+    codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" "$QL"
+    rm -f "$ENTITLEMENTS"
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$DIST/Nakami.app"
+    codesign --verify --deep --strict "$DIST/Nakami.app"
+    check_sandbox
+    UPLOAD=$(mktemp -d)/Nakami-$VERSION.zip
+    pack "$UPLOAD"
+    RESULT=$(xcrun notarytool submit "$UPLOAD" --keychain-profile "$PROFILE" --wait --timeout 30m --output-format json) || true
+    rm -rf "${UPLOAD:h}"
+    STATUS=$(print -r -- "$RESULT" | plutil -extract status raw - 2>/dev/null || true)
+    ID=$(print -r -- "$RESULT" | plutil -extract id raw - 2>/dev/null || true)
+    echo "結果: ${STATUS:-不明}（$ID）"
+    if [[ $STATUS != Accepted ]]; then
+        print -r -- "$RESULT"
+        [[ -n $ID ]] && xcrun notarytool log "$ID" --keychain-profile "$PROFILE" || true
+        exit 1
+    fi
+    xcrun stapler staple -q "$DIST/Nakami.app"
+    xcrun stapler validate -q "$DIST/Nakami.app" && echo "合格の印: OK"
+    # ダウンロードして開くときと同じ判定
+    spctl --assess --type execute -vv "$DIST/Nakami.app" 2>&1 | grep -E "accepted|rejected|source="
+    spctl --assess --type execute "$DIST/Nakami.app"
+    touch "$DIST/Nakami.app"
+fi
+
+pack "$DIST/Nakami-$VERSION.zip"
 if zipinfo -1 "$DIST/Nakami-$VERSION.zip" | grep -qE '(^|/)\._'; then
     echo "zip に ._ で始まるファイルが入っています"
     exit 1

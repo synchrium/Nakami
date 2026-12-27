@@ -64,8 +64,16 @@ struct ContentView: View {
             } else {
                 VStack(spacing: 0) {
                     pathBar
+                        // 空の書庫には表が無く、パンくずにフォーカスの枠が付いてしまうので隠す
+                        .focusEffectDisabled(entries.isEmpty)
                     Divider()
-                    table
+                    if entries.isEmpty {
+                        ContentUnavailableView("この書庫は空です", systemImage: "archivebox",
+                                               description: Text("ファイルが 1 つも入っていません"))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        table
+                    }
                     Divider()
                     statusBar
                 }
@@ -74,6 +82,7 @@ struct ContentView: View {
         .frame(minWidth: 600, minHeight: 360)
         .navigationTitle(archiveURL?.lastPathComponent ?? "Nakami")
         .toolbar { toolbarContent }
+        .focusedSceneValue(\.viewerSelection, $selection)
         .overlay {
             if extracting {
                 ProgressView("取り出しています…")
@@ -252,35 +261,40 @@ struct ContentView: View {
     private var toolbarContent: some ToolbarContent {
         // 左（タイトルの横）：上のフォルダへ
         ToolbarItem(placement: .navigation) {
-            Button("上へ", systemImage: "chevron.left") { goUp() }
+            Button("上へ", systemImage: "arrow.up") { goUp() }
                 .keyboardShortcut(.upArrow, modifiers: .command)
                 .help("上のフォルダへ（⌘↑）")
                 .disabled(currentDir.isEmpty)
         }
-        // 右：文字コード・取り出す・開く
+        // 右：文字コード・開く・編集・取り出す（使う順。いちばん大事な「取り出す」だけ文字も出す）
         ToolbarItemGroup(placement: .primaryAction) {
             // ファイル名の文字コード。書庫は読み直さず、表示だけ変わる
             Picker("文字コード", selection: $encoding) {
                 ForEach(NameEncoding.allCases) { Text($0.label).tag($0) }
             }
+            .padding(.horizontal, 6)   // 丸い枠の端に文字が付かないように
             .help("ファイル名の文字コード")
-            // 選んでいると ⌘E は「選んだものだけ」になるので、すぐ外せるようにする（Finder と同じ ⌥⌘A）
-            Button("選択を解除", systemImage: "xmark.circle") { selection = [] }
-                .keyboardShortcut("a", modifiers: [.command, .option])
-                .help("選択を解除して、⌘E で全部を取り出せるようにする（⌥⌘A）")
-                .disabled(selection.isEmpty)
-            Button("取り出す", systemImage: "square.and.arrow.down") { chooseDestinationAndExtract(selection) }
-                .keyboardShortcut("e")
-                .help(selection.isEmpty ? Text("全部を取り出す（⌘E）") : Text("選んだものを取り出す（⌘E）"))
-                .disabled(archiveURL == nil || extracting)
+            Button("開く", systemImage: "folder") { showingImporter = true }
+                .keyboardShortcut("o")
+                .help("書庫を開く（⌘O）")
             Button("編集", systemImage: "pencil") { edit() }
                 .help(archiveURL.flatMap(EditSession.format(of:)) == nil
                       ? Text("編集できるのは zip・7z・tar.gz・tar.xz です")
                       : Text("ファイルを足す・外す・名前を変える（新しい書庫の窓で開きます）"))
                 .disabled(archiveURL.flatMap(EditSession.format(of:)) == nil || extracting)
-            Button("開く", systemImage: "folder") { showingImporter = true }
-                .keyboardShortcut("o")
-                .help("書庫を開く（⌘O）")
+            // 何かを選んでいると「選んだものだけ」になるので、どちらになるかを押す前に文字で見せる。
+            // 選択を外すのは「編集」メニューの「選択を解除」（⌥⌘A）
+            Button { chooseDestinationAndExtract(selection) } label: {
+                Label {
+                    selection.isEmpty ? Text("全部を取り出す") : Text("\(selection.count) 項目を取り出す")
+                } icon: {
+                    Image(systemName: "tray.and.arrow.up")
+                }
+                .labelStyle(.titleAndIcon)
+            }
+            .keyboardShortcut("e")
+            .help(selection.isEmpty ? Text("全部を取り出す（⌘E）") : Text("選んだものを取り出す（⌘E）"))
+            .disabled(archiveURL == nil || extracting)
         }
     }
 

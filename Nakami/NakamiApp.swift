@@ -26,6 +26,7 @@ struct NakamiApp: App {
             SettingsCommands()
             AboutCommands()
             FileCommands()
+            SelectionCommands()
             HelpCommands()
         }
 
@@ -96,6 +97,32 @@ struct FileCommands: Commands {
                 .keyboardShortcut("n", modifiers: .command)
             Button("新しい窓（書庫を見る）") { openWindow(id: "viewer") }
                 .keyboardShortcut("n", modifiers: [.command, .option])
+        }
+    }
+}
+
+/// 前にある「書庫を見る窓」で選んでいるもの。メニューから選択を外すために渡す
+private struct ViewerSelectionKey: FocusedValueKey {
+    typealias Value = Binding<Set<ListItem.ID>>
+}
+
+extension FocusedValues {
+    var viewerSelection: Binding<Set<ListItem.ID>>? {
+        get { self[ViewerSelectionKey.self] }
+        set { self[ViewerSelectionKey.self] = newValue }
+    }
+}
+
+/// メニューの「編集」の「選択を解除」（⌥⌘A、Finder と同じ）。
+/// 何かを選んでいると ⌘E は「選んだものだけ」になるので、外して全部を取り出せるようにする
+struct SelectionCommands: Commands {
+    @FocusedValue(\.viewerSelection) private var selection
+
+    var body: some Commands {
+        CommandGroup(after: .pasteboard) {
+            Button("選択を解除") { selection?.wrappedValue = [] }
+                .keyboardShortcut("a", modifiers: [.command, .option])
+                .disabled(selection?.wrappedValue.isEmpty ?? true)
         }
     }
 }

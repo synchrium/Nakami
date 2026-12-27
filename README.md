@@ -25,7 +25,7 @@ Nakami opens it as a list instead, so you can browse the folders, preview files,
   For zip, you can choose UTF-8 or Shift_JIS file names and add a password
 - **Edit existing archives** — add, remove, and rename files in zip, 7z, tar.gz, and tar.xz archives.
   When you save, the original archive is moved to the Trash, so you can get it back
-- **Compress from the Finder** — right-click files and choose **Services → Compress with Nakami**
+- **Compress from the Finder** — right-click files and choose **Compress with Nakami** (near the bottom of the menu, or under **Services** if you have many items there)
 - **English and Japanese**
 - **Works offline** — Nakami does not connect to the internet and does not collect any data
 
@@ -53,34 +53,14 @@ You can check both in Apple menu → **About This Mac**. If it shows **Chip** wi
 
 ### Opening Nakami for the first time
 
-Nakami is free and is not notarized by Apple (that requires a paid Apple Developer membership),
-so macOS asks you to confirm before opening it the first time.
-
-1. Double-click Nakami in the Applications folder. You will see **"Nakami" Not Opened**. Click **Done**.
-   (Do not click "Move to Trash".)
-2. Open **System Settings → Privacy & Security** and scroll down to the **Security** section.
-3. Next to **"Nakami" was blocked to protect your Mac**, click **Open Anyway**.
-4. Click **Open Anyway** again, and enter your password (or use Touch ID).
-
-After this, Nakami opens normally.
-
-<details>
-<summary>Using Terminal instead</summary>
-
-If you are comfortable with Terminal, this command does the same thing as the steps above:
-
-```sh
-xattr -dr com.apple.quarantine /Applications/Nakami.app
-```
-
-</details>
+Since v1.1, Nakami is **notarized** by Apple (automatically checked for malicious software).
+The first time you open it, macOS may ask you to confirm an app downloaded from the internet. Click **Open**.
+You no longer need to allow it in System Settings, as you did up to v1.0.2.
 
 ### Updating to a new version
 
-Replace `Nakami.app` in the Applications folder with the new one.
-**macOS treats each new version as a new app, so you need to do the steps in
-[Opening Nakami for the first time](#opening-nakami-for-the-first-time) again.**
-macOS may also ask whether the new version can use the data of the previous version (your settings). Click **Open Anyway**.
+Quit Nakami, then replace `Nakami.app` in the Applications folder with the new one. Your settings are kept.
+If you are updating from v1.0.2 or earlier, macOS may ask whether the new version can use the data of the previous version (your settings). Click **Open Anyway**.
 The first time you press Space in the Finder after updating, macOS may ask the same about Nakami's Quick Look extension.
 
 ## Make Nakami open archives when you double-click them
@@ -114,7 +94,7 @@ You need Xcode 27 or later.
 2. In **Signing & Capabilities**, choose your own team for the Nakami and NakamiQuickLook targets.
 3. Press ⌘R.
 
-To make the same build as the releases (ad-hoc signed, with no personal information in the app), run:
+To make a distributable build (ad-hoc signed), run the script below. The releases are built with `--notarize`, which adds Developer ID signing and Apple notarization.
 
 ```sh
 Scripts/build-dist.sh

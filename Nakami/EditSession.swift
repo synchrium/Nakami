@@ -86,26 +86,54 @@ final class EditSession {
 
     /// zip のパスワードが AES か。zip の目次（セントラルディレクトリ）の各項目の圧縮方式が 99 なら AES
     /// （AES の zip は本当の圧縮方式を別の場所に書き、ここには 99 を書く決まり）。
-    /// libarchive は方式を教えてくれないので、目次を自分で読む
+    /// libarchive は方式を教えてくれないので、目次を自分で読む。
+    /// 大きな zip でもメモリを使わないように、読むのは末尾と目次だけ。
+    /// 目次を読めなかったときは true（弱いほうの ZipCrypto に、黙って変えてしまわないように）
     nonisolated static func zipUsesAES(_ url: URL) -> Bool {
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), data.count >= 22 else { return false }
-        let bytes = [UInt8](data)
-        func u16(_ i: Int) -> Int { Int(bytes[i]) | Int(bytes[i + 1]) << 8 }
-        func u32(_ i: Int) -> Int { u16(i) | u16(i + 2) << 16 }
+        guard let file = try? FileHandle(forReadingFrom: url) else { return true }
+        defer { try? file.close() }
+        guard let fileSize = try? file.seekToEnd(), fileSize >= 22 else { return true }
+        func read(_ offset: UInt64, _ count: Int) -> [UInt8]? {
+            guard offset <= fileSize, UInt64(count) <= fileSize - offset,
+                  (try? file.seek(toOffset: offset)) != nil,
+                  let data = try? file.read(upToCount: count), data.count == count else { return nil }
+            return [UInt8](data)
+        }
+        func number(_ b: [UInt8], _ i: Int, _ size: Int) -> UInt64 {
+            (0..<size).reduce(0) { $0 | UInt64(b[i + $1]) << (8 * UInt64($1)) }
+        }
 
         // 目次の終わりの印（PK\5\6）を後ろから探す（後ろにコメントが付いていることがある）
-        var end = bytes.count - 22
-        let lowest = max(0, bytes.count - 22 - 0xFFFF)
-        while end >= lowest && u32(end) != 0x0605_4B50 { end -= 1 }
-        guard end >= lowest else { return false }
+        let tailSize = Int(min(fileSize, 22 + 0xFFFF))
+        let tailStart = fileSize - UInt64(tailSize)
+        guard let tail = read(tailStart, tailSize),
+              let end = stride(from: tailSize - 22, through: 0, by: -1).first(where: { number(tail, $0, 4) == 0x0605_4B50 })
+        else { return true }
+        var directorySize = number(tail, end + 12, 4)
+        var directoryStart = number(tail, end + 16, 4)
+        var directoryEnd = tailStart + UInt64(end)
+
+        // 4 GB を超える zip や項目の多い zip（ZIP64）では、本当の値は別の場所（PK\6\6）にある。
+        // その場所は、終わりの印のすぐ前（PK\6\7）に書いてある
+        if directoryEnd >= 20, let locator = read(directoryEnd - 20, 20), number(locator, 0, 4) == 0x0706_4B50,
+           let end64 = read(number(locator, 8, 8), 56), number(end64, 0, 4) == 0x0606_4B50 {
+            directorySize = number(end64, 40, 8)
+            directoryStart = number(end64, 48, 8)
+            directoryEnd = number(locator, 8, 8)
+        }
+
+        // 前に別のもの（自己展開のプログラムなど）が付いた zip は、書いてある場所がずれているので、終わりから数える
+        guard directorySize <= directoryEnd, directorySize <= 1 << 30 else { return true }
+        if directoryStart + directorySize != directoryEnd { directoryStart = directoryEnd - directorySize }
+        guard let directory = read(directoryStart, Int(directorySize)) else { return true }
 
         // 目次の先頭から、各項目（PK\1\2）を順に見る
-        var p = u32(end + 16)
-        for _ in 0..<u16(end + 10) {
-            guard p + 46 <= bytes.count, u32(p) == 0x0201_4B50 else { break }
-            let encrypted = u16(p + 8) & 1 != 0
-            if encrypted && u16(p + 10) == 99 { return true }
-            p += 46 + u16(p + 28) + u16(p + 30) + u16(p + 32)
+        var p = 0
+        while p + 46 <= directory.count {
+            guard number(directory, p, 4) == 0x0201_4B50 else { return true }
+            let encrypted = number(directory, p + 8, 2) & 1 != 0
+            if encrypted && number(directory, p + 10, 2) == 99 { return true }
+            p += 46 + Int(number(directory, p + 28, 2) + number(directory, p + 30, 2) + number(directory, p + 32, 2))
         }
         return false
     }
@@ -114,33 +142,44 @@ final class EditSession {
 
     /// 新しい書庫（一時ファイル）で元の書庫を置き換える。
     /// その窓で最初の保存なら、元の書庫はゴミ箱へ入れる（失敗しても「戻す」で戻せるように）。
-    /// 2 回目からは前に保存したものをそのまま置き換える
+    /// 2 回目からは前に保存したものをそのまま置き換える。
+    /// 先に同じフォルダへ別の名前で全部コピーし終えてから、名前を付け替えて入れ替える。
+    /// 途中で失敗しても（空き容量が足りないなど）、前の書庫はそのまま残る
     func replace(with newFile: URL) throws {
         let fm = FileManager.default
+        let staged = archiveURL.deletingLastPathComponent().appending(path: ".Nakami-\(UUID().uuidString).tmp")
+        defer { try? fm.removeItem(at: staged) }   // うまくいけば、もう無い
+        do {
+            try fm.copyItem(at: newFile, to: staged)
+        } catch {
+            throw ArchiveError.failed(String(localized: "保存できませんでした（元の書庫はそのままです）: \(error.localizedDescription)"))
+        }
+        // 元の書庫に「ネットから来た」印（quarantine）があれば引き継ぐ。
+        // 無くすと、中のアプリを取り出して開くときに macOS の確認（Gatekeeper）が働かなくなる
+        if let quarantine = ArchiveExtractor.Quarantine.read(archiveURL) {
+            ArchiveExtractor.Quarantine.set(quarantine, on: staged)
+        }
+
+        var trashed: NSURL?
         if !backedUp {
-            var trashed: NSURL?
             do {
                 // ゴミ箱へ（Windows の SHFileOperation に FOF_ALLOWUNDO を付けたものに当たる）
                 try fm.trashItem(at: archiveURL, resultingItemURL: &trashed)
             } catch {
                 throw ArchiveError.failed(String(localized: "元の書庫をゴミ箱に入れられませんでした: \(error.localizedDescription)"))
             }
-            do {
-                try fm.copyItem(at: newFile, to: archiveURL)
-            } catch {
-                // 置けなかったら、ゴミ箱から元に戻す
-                if let trashed = trashed as URL? {
-                    try? fm.moveItem(at: trashed, to: archiveURL)
-                }
-                throw ArchiveError.failed(String(localized: "保存できませんでした（元の書庫は戻しました）: \(error.localizedDescription)"))
-            }
-            backedUp = true
-        } else {
-            // 前に保存したものを消して置く。replaceItemAt は同じフォルダに作業用のファイルを作ることがあり、
-            // サンドボックスでは選んだファイル以外に書けないので使わない（元の書庫は 1 回目にゴミ箱へ入れてある）
-            try fm.removeItem(at: archiveURL)
-            try fm.copyItem(at: newFile, to: archiveURL)
         }
+        // rename は、同じ名前があれば一度に入れ替える（Windows の MoveFileEx に MOVEFILE_REPLACE_EXISTING を付けたものに当たる）
+        guard rename(staged.path, archiveURL.path) == 0 else {
+            let reason = String(cString: strerror(errno))
+            if let trashed = trashed as URL? {
+                // 置けなかったら、ゴミ箱から元に戻す
+                try? fm.moveItem(at: trashed, to: archiveURL)
+                throw ArchiveError.failed(String(localized: "保存できませんでした（元の書庫は戻しました）: \(reason)"))
+            }
+            throw ArchiveError.failed(String(localized: "保存できませんでした（元の書庫はそのままです）: \(reason)"))
+        }
+        backedUp = true
     }
 }
 

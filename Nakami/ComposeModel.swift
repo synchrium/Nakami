@@ -150,13 +150,17 @@ final class ComposeNode: Identifiable {
 
     // MARK: - Finder から入れる
 
-    /// Finder から来たファイルやフォルダを木にする。Mac のゴミ（.DS_Store など）なら nil
-    static func load(_ url: URL) -> ComposeNode? {
+    /// Finder から来たファイルやフォルダを木にする。Mac のゴミ（.DS_Store など）なら nil。
+    /// 入れられないもの（名前付きパイプなどの特殊なもの、中を読めないフォルダ）は、名前を skipped に足す
+    static func load(_ url: URL, skipped: inout [String]) -> ComposeNode? {
         let name = url.lastPathComponent
         guard !ArchiveWriter.isJunk(name) else { return nil }
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey,
-                                         .contentModificationDateKey]
-        guard let v = try? url.resourceValues(forKeys: keys) else { return nil }
+                                         .contentModificationDateKey, .isRegularFileKey]
+        guard let v = try? url.resourceValues(forKeys: keys) else {
+            skipped.append(name)
+            return nil
+        }
 
         if v.isSymbolicLink == true {
             let target = (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) ?? ""
@@ -164,10 +168,20 @@ final class ComposeNode: Identifiable {
         }
         if v.isDirectory == true {
             let folder = ComposeNode(name: name, isFolder: true, source: url, modified: v.contentModificationDate)
-            let contents = (try? FileManager.default.contentsOfDirectory(
-                at: url, includingPropertiesForKeys: Array(keys))) ?? []
-            folder.children = contents.compactMap { load($0) }
+            guard let contents = try? FileManager.default.contentsOfDirectory(
+                at: url, includingPropertiesForKeys: Array(keys)) else {
+                skipped.append(name)
+                return nil
+            }
+            for item in contents {
+                if let child = load(item, skipped: &skipped) { folder.children.append(child) }
+            }
             return folder
+        }
+        // 名前付きパイプ・ソケット・デバイスは、ファイルとして開くと相手を待って止まってしまう
+        guard v.isRegularFile == true else {
+            skipped.append(name)
+            return nil
         }
         return ComposeNode(name: name, isFolder: false, source: url,
                            fileSize: Int64(v.fileSize ?? 0),

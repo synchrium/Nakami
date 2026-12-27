@@ -66,7 +66,7 @@ nonisolated enum ArchiveExtractor {
         while true {
             let r = archive_read_next_header(reader, &entry)
             if r == ARCHIVE_EOF { break }
-            if r < ARCHIVE_WARN {
+            if ArchiveReader.isBroken(r) {
                 let message = ArchiveReader.errorString(reader)
                 // 途中までは取り出せているなら、その分は残して「壊れている」と知らせる
                 if created.isEmpty { throw ArchiveError.failed(ArchiveReader.unreadableMessage(reader)) }
@@ -163,6 +163,11 @@ nonisolated enum ArchiveExtractor {
                 // XATTR_NOFOLLOW：シンボリックリンクはリンクそのものに付ける（指す先には付けない）
                 _ = setxattr(path, name, value, value.count, 0, XATTR_NOFOLLOW)
             }
+        }
+
+        /// 1 つのファイルに付ける（編集して保存した書庫が、元の書庫の印を引き継ぐため）
+        static func set(_ value: [UInt8], on url: URL) {
+            _ = setxattr(url.path, name, value, value.count, 0, XATTR_NOFOLLOW)
         }
     }
 

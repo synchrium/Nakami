@@ -48,10 +48,12 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             Tab("一般", systemImage: "gearshape") { GeneralSettings() }
-            Tab("取り出す", systemImage: "square.and.arrow.down") { ExtractSettings() }
+            Tab("取り出す", systemImage: "tray.and.arrow.up") { ExtractSettings() }
             Tab("作る", systemImage: "archivebox") { ComposeSettings() }
             Tab("既定のアプリ", systemImage: "doc.zipper") { DefaultAppSettings() }
         }
+        // シートには題の帯がないので、タブが上の縁に貼り付かないように余白を足す
+        .padding(.top, 16)
         // 下に［閉じる］（Esc）。⌘W でも閉じる
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {

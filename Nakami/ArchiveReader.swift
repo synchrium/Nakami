@@ -118,6 +118,10 @@ nonisolated enum ArchiveError: LocalizedError {
 nonisolated enum ArchiveReader {
     /// 書庫の中身の一覧を返す（中身は展開しない）
     static func list(_ url: URL) throws -> ArchiveListing {
+        // 0 バイトのファイルを、libarchive は「空の書庫」として開いてしまう
+        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size == 0 {
+            throw ArchiveError.failed(String(localized: "ファイルの中身がありません（0 バイト）。ダウンロードや保存が途中で終わっているようです。もう一度ダウンロードするか、送り直してもらってください。"))
+        }
         let a = try openForRead(url)
         defer { archive_read_free(a) }
 
@@ -127,7 +131,7 @@ nonisolated enum ArchiveReader {
         while true {
             let r = archive_read_next_header(a, &entry)
             if r == ARCHIVE_EOF { break }
-            if r < ARCHIVE_WARN { throw ArchiveError.failed(unreadableMessage(a)) }
+            if isBroken(r) { throw ArchiveError.failed(unreadableMessage(a)) }
             guard let entry else { break }
 
             entries.append(makeEntry(entry, id: entries.count))
@@ -138,12 +142,21 @@ nonisolated enum ArchiveReader {
         return ArchiveListing(entries: entries, isZip: isZip)
     }
 
+    /// archive_read_next_header の結果が、項目を読めていないものか。警告（ARCHIVE_WARN）は読めている。
+    /// ARCHIVE_RETRY は、数では警告より軽いが、壊れた tar などで項目を読めなかったときに来る
+    static func isBroken(_ r: Int32) -> Bool {
+        r < ARCHIVE_WARN || r == ARCHIVE_RETRY
+    }
+
     /// パスワードが合っているか。パスワード付きの最初の項目を少しだけ読んでみる
     static func checkPassphrase(_ url: URL, _ passphrase: String) -> Bool {
         guard let a = try? openForRead(url, passphrase: passphrase) else { return false }
         defer { archive_read_free(a) }
         var entry: OpaquePointer?
-        while archive_read_next_header(a, &entry) == ARCHIVE_OK, let entry {
+        while true {
+            // 名前の文字コードなどの警告（ARCHIVE_WARN）は、読めているので先へ進む（list と同じ）
+            let r = archive_read_next_header(a, &entry)
+            guard r != ARCHIVE_EOF, !isBroken(r), let entry else { break }
             guard archive_entry_is_encrypted(entry) != 0 else { continue }
             var buffer = [UInt8](repeating: 0, count: 1024)
             return archive_read_data(a, &buffer, buffer.count) >= 0
@@ -202,7 +215,10 @@ nonisolated enum ArchiveReader {
     }
 
     private static func isHeaderEncrypted(_ a: OpaquePointer) -> Bool {
-        archive_error_string(a).map { String(cString: $0).localizedCaseInsensitiveContains("header is encrypted") } ?? false
+        guard let message = archive_error_string(a).map({ String(cString: $0) }) else { return false }
+        // 7z と rar で、libarchive の言い方が違う
+        return message.localizedCaseInsensitiveContains("header is encrypted")
+            || message.localizedCaseInsensitiveContains("encryption support unavailable")
     }
 
     static func errorString(_ a: OpaquePointer) -> String {

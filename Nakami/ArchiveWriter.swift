@@ -126,7 +126,7 @@ nonisolated enum ArchiveWriter {
         }
 
         guard archive_write_open_filename(a, url.path) == ARCHIVE_OK else {
-            throw ArchiveError.failed(ArchiveReader.errorString(a))
+            throw writeError(a, path: nil)
         }
 
         do {
@@ -136,7 +136,7 @@ nonisolated enum ArchiveWriter {
             }
             // 7z はここで一覧をまとめて書くので、閉じるところまで確かめる
             guard archive_write_close(a) == ARCHIVE_OK else {
-                throw ArchiveError.failed(ArchiveReader.errorString(a))
+                throw writeError(a, path: nil)
             }
             return result
         } catch {
@@ -173,11 +173,12 @@ nonisolated enum ArchiveWriter {
 
         let r = archive_write_header(a, entry)
         if r < ARCHIVE_WARN {
-            throw ArchiveError.failed("\(item.path): \(ArchiveReader.errorString(a))")
+            throw writeError(a, path: item.path)
         }
         if r == ARCHIVE_WARN {
             // Shift_JIS で表せない字（絵文字など）は「?」になる。書けてはいるので、あとで知らせる
-            result.warnings.append("\(item.path): \(ArchiveReader.errorString(a))")
+            // （理由は知らせの見出しに書くので、libarchive の英語は付けない）
+            result.warnings.append(item.path)
         }
 
         if let source {
@@ -186,8 +187,21 @@ nonisolated enum ArchiveWriter {
         }
     }
 
+    /// 書庫に書けなかったときの説明。どうすればよいかを書き、libarchive の言葉（英語）は最後に添える
+    private static func writeError(_ a: OpaquePointer, path: String?) -> ArchiveError {
+        var lines = [String(localized: "書庫に書き込めませんでした。空き容量と、保存する場所のアクセス権を確かめてください。")]
+        if let path { lines.append(path) }
+        if let detail = archive_error_string(a) { lines.append("（" + String(cString: detail) + "）") }
+        return .failed(lines.joined(separator: "\n\n"))
+    }
+
     /// ファイルの中身を少しずつ読んで書庫に書く（大きなファイルでもメモリを使い切らない）
     private static func copyFile(_ url: URL, to a: OpaquePointer, path: String) throws {
+        // 名前付きパイプなどは、開くと相手を待って止まる。木に入れるときに外しているが、ここでも確かめる
+        var info = stat()
+        guard stat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
+            throw ArchiveError.failed(String(localized: "読めないファイルがあります: \(path)"))
+        }
         let handle: FileHandle
         do {
             handle = try FileHandle(forReadingFrom: url)
@@ -198,7 +212,7 @@ nonisolated enum ArchiveWriter {
         while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
             let written = chunk.withUnsafeBytes { archive_write_data(a, $0.baseAddress, chunk.count) }
             if written < 0 {
-                throw ArchiveError.failed("\(path): \(ArchiveReader.errorString(a))")
+                throw writeError(a, path: path)
             }
         }
     }

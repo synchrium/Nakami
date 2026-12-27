@@ -156,6 +156,28 @@
         }
       }
     },
+    "%lld 項目を取り出す" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Extract %lld Item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Extract %lld Items"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld 項目・%@" : {
       "localizations" : {
         "en" : {
@@ -1314,6 +1336,16 @@
         }
       }
     },
+    "全部を取り出す" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Extract All"
+          }
+        }
+      }
+    },
     "全部を取り出す（⌘E）" : {
       "localizations" : {
         "en" : {
@@ -2041,16 +2073,6 @@
         }
       }
     },
-    "選択を解除して、⌘E で全部を取り出せるようにする（⌥⌘A）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deselect so that ⌘E extracts everything (⌥⌘A)"
-          }
-        }
-      }
-    },
     "開く" : {
       "localizations" : {
         "en" : {
@@ -2411,6 +2433,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Some items could not be written to the destination. Check the free space and the folder’s permissions."
+          }
+        }
+      }
+    },
+    "ファイルの中身がありません（0 バイト）。ダウンロードや保存が途中で終わっているようです。もう一度ダウンロードするか、送り直してもらってください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file is empty (0 bytes). The download or save may have been interrupted. Download it again, or ask the sender to send it again."
+          }
+        }
+      }
+    },
+    "書庫に書き込めませんでした。空き容量と、保存する場所のアクセス権を確かめてください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The archive couldn’t be written. Check the free space and the permissions of the folder you are saving to."
+          }
+        }
+      }
+    },
+    "入れられないものがありました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some items can’t be added"
+          }
+        }
+      }
+    },
+    "読めないものや、ファイルではない特殊なもの（名前付きパイプなど）は書庫に入れられないので、外しました（%lld 個）:" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Items that can’t be read and special items such as named pipes can’t be put in an archive, so they were left out (%lld):"
+          }
+        }
+      }
+    },
+    "保存できませんでした（元の書庫はそのままです）: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save (the original archive is unchanged): %@"
+          }
+        }
+      }
+    },
+    "この書庫は空です" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This archive is empty"
+          }
+        }
+      }
+    },
+    "ファイルが 1 つも入っていません" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are no files in it"
           }
         }
       }
